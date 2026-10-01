@@ -59,8 +59,9 @@ Vedi `packaging/build.md`. In sintesi, dal venv attivo:
 pyinstaller packaging\proshowpdf.spec --noconfirm
 ```
 
-Produce `dist\ProShowPDF\ProShowPDF.exe` (onedir) con Chromium bundlato; si
-distribuisce l'intera cartella `dist\ProShowPDF`.
+Produce `dist\ProShowPDF\ProShowPDF.exe` (onedir) con Chromium bundlato.
+`rebuild.bat` ne ricava anche il setup `ProShowPDF-Setup.exe` (Inno Setup,
+installazione per-utente senza admin), che e' il file da distribuire.
 
 ## Architettura
 

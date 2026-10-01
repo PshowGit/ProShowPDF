@@ -1,12 +1,12 @@
 @echo off
-REM ProShow PDF - Rebuild and Create ZIP Script
-REM Ricompila l'applicazione e crea il nuovo ZIP (nome fisso, versione automatica)
+REM ProShow PDF - Rebuild and Create Setup Script
+REM Ricompila l'applicazione e crea il nuovo setup (nome fisso, versione automatica)
 
 setlocal enabledelayedexpansion
 
 echo.
 echo ===============================================
-echo ProShow PDF - Rebuild ^& Create ZIP
+echo ProShow PDF - Rebuild ^& Create Setup
 echo ===============================================
 echo.
 
@@ -45,8 +45,8 @@ if not defined VERSION (
 echo Versione rilevata: v%VERSION%
 echo.
 
-REM Nome ZIP FISSO (senza versione): la landing page punta sempre allo stesso file
-set "ZIP=ProShowPDF-windows-x64.zip"
+REM Nome setup FISSO (senza versione): la landing page punta sempre allo stesso file
+set "SETUP=ProShowPDF-Setup.exe"
 
 REM Step 1: Compilazione
 echo [1/3] Compilazione con PyInstaller...
@@ -74,42 +74,50 @@ if not exist "dist\ProShowPDF\ProShowPDF.exe" (
     exit /b 1
 )
 
-REM Step 2: Elimina ZIP precedente (stesso nome fisso)
-echo [2/3] Preparazione del ZIP...
-if exist "%ZIP%" (
-    del "%ZIP%"
-    echo ZIP precedente eliminato
+REM Step 2: Localizza Inno Setup (ISCC)
+echo [2/3] Ricerca Inno Setup...
+set "ISCC="
+where iscc >nul 2>&1 && set "ISCC=iscc"
+if not defined ISCC if exist "%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe" set "ISCC=%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"
+if not defined ISCC if exist "%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"
+if not defined ISCC if exist "%ProgramFiles%\Inno Setup 6\ISCC.exe" set "ISCC=%ProgramFiles%\Inno Setup 6\ISCC.exe"
+if not defined ISCC (
+    echo.
+    echo Error: Inno Setup non trovato.
+    echo Installa con: winget install JRSoftware.InnoSetup
+    echo.
+    pause
+    exit /b 1
 )
+echo OK - Inno Setup trovato
 
-REM Step 3: Creazione ZIP
+REM Step 3: Creazione setup
+if exist "%SETUP%" del "%SETUP%"
 echo.
-echo [3/3] Compressione in ZIP...
+echo [3/3] Creazione setup...
 echo.
 
-powershell -NoProfile -Command ^
-    "cd dist; " ^
-    "Compress-Archive -Path 'ProShowPDF' -DestinationPath '..\%ZIP%' -Force; " ^
-    "cd .."
+"%ISCC%" /Qp /DAppVersion=%VERSION% packaging\installer.iss
 
 if errorlevel 1 (
     echo.
-    echo Creazione ZIP fallita!
+    echo Creazione setup fallita!
     echo.
     pause
     exit /b 1
 )
 
-REM Verifica ZIP
-if not exist "%ZIP%" (
+REM Verifica setup
+if not exist "%SETUP%" (
     echo.
-    echo ZIP non creato!
+    echo Setup non creato!
     echo.
     pause
     exit /b 1
 )
 
 REM Mostra dimensione
-for %%I in ("%ZIP%") do set "size=%%~zI"
+for %%I in ("%SETUP%") do set "size=%%~zI"
 set /a size_mb=!size! / 1048576
 
 echo.
@@ -117,13 +125,13 @@ echo ===============================================
 echo BUILD COMPLETATO!  (v%VERSION%)
 echo ===============================================
 echo.
-echo File ZIP pronto:
-echo    %CD%\%ZIP%
+echo Setup pronto:
+echo    %CD%\%SETUP%
 echo    Dimensione: %size_mb% MB
 echo.
 echo Prossimo passo: pubblica la release con
 echo    deploy.bat
-echo (creera' il tag v%VERSION% e caricara' %ZIP%)
+echo (creera' il tag v%VERSION% e caricara' %SETUP%)
 echo.
 echo ===============================================
 echo.

@@ -18,9 +18,9 @@ ProShow PDF è un'applicazione che **converte pagine web in file PDF** mantenend
 
 ## Avvio dell'Applicazione
 
-1. Scarica e estrai il file `ProShowPDF-v1.0.0-windows-x64.zip`
-2. Vai nella cartella `ProShowPDF`
-3. Fai doppio clic su **`ProShowPDF.exe`**
+1. Scarica `ProShowPDF-Setup.exe` da https://github.com/PshowGit/ProShowPDF/releases/latest
+2. Fai doppio clic sul file e segui l'installazione guidata (non servono i diritti di amministratore)
+3. Avvia **ProShow PDF** dal menu Start
 
 L'applicazione si aprirà in pochi secondi. La finestra è divisa in sezioni:
 

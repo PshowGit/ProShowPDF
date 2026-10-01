@@ -1,6 +1,6 @@
 @echo off
 REM ProShow PDF Deployment Script
-REM Pubblica una GitHub Release con tag v<__version__> e lo ZIP a nome fisso
+REM Pubblica una GitHub Release con tag v<__version__> e lo setup a nome fisso
 
 setlocal enabledelayedexpansion
 
@@ -20,16 +20,16 @@ if not defined VERSION (
     exit /b 1
 )
 
-set "ZIP=ProShowPDF-windows-x64.zip"
+set "SETUP=ProShowPDF-Setup.exe"
 set "TAG=v%VERSION%"
 echo Versione: %TAG%
 echo.
 
-REM Verifica presenza ZIP
-if not exist "%ZIP%" (
-    echo Error: %ZIP% non trovato
+REM Verifica presenza setup
+if not exist "%SETUP%" (
+    echo Error: %SETUP% non trovato
     echo.
-    echo Esegui prima rebuild.bat per creare lo ZIP.
+    echo Esegui prima rebuild.bat per creare il setup.
     echo.
     pause
     exit /b 1
@@ -82,8 +82,8 @@ echo.
 
 "%GH%" release create %TAG% ^
   --title "ProShow PDF %TAG%" ^
-  --notes "Web-to-PDF Converter for Windows x64" ^
-  "%ZIP%"
+  --notes "Web-to-PDF Converter for Windows x64 - scarica ProShowPDF-Setup.exe" ^
+  "%SETUP%"
 
 if errorlevel 1 (
     echo.
@@ -102,7 +102,7 @@ echo Pagina release:
 echo    https://github.com/PshowGit/ProShowPDF/releases/tag/%TAG%
 echo.
 echo Link FISSO per la landing page (punta sempre all'ultima):
-echo    https://github.com/PshowGit/ProShowPDF/releases/latest/download/%ZIP%
+echo    https://github.com/PshowGit/ProShowPDF/releases/latest/download/%SETUP%
 echo.
 echo Gli utenti con una versione precedente vedranno l'avviso di aggiornamento.
 echo.

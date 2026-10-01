@@ -28,7 +28,7 @@ pytest -q
 # Build (onedir distributable)
 rebuild.bat
 # Or manually: pyinstaller packaging/proshowpdf.spec --noconfirm
-# Output: dist\ProShowPDF\ProShowPDF.exe + zip (312 MB) with bundled Chromium
+# Output: dist\ProShowPDF\ProShowPDF.exe + ProShowPDF-Setup.exe (233 MB, Inno Setup) with bundled Chromium
 ```
 
 ---
@@ -202,20 +202,21 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 ```bash
 rebuild.bat
 ```
-Recompiles the exe and creates `ProShowPDF-windows-x64.zip` (312 MB, fixed name — no version). The version shown comes from `proshowpdf/__init__.py:__version__`, read automatically by both `rebuild.bat` and `deploy.bat`.
+Recompiles the exe with PyInstaller, then builds `ProShowPDF-Setup.exe` (233 MB, fixed name — no version) with Inno Setup (`packaging/installer.iss`, per-user install, no admin). Needs Inno Setup 6: `winget install JRSoftware.InnoSetup` (`rebuild.bat` locates `ISCC.exe` via PATH or the default install dirs). The version comes from `proshowpdf/__init__.py:__version__`, read automatically by both `rebuild.bat` (passed to ISCC as `/DAppVersion`) and `deploy.bat`.
 
 **Build (manual):**
 ```bash
 .venv\Scripts\pyinstaller packaging\proshowpdf.spec --noconfirm
-cd dist
-Compress-Archive -Path "ProShowPDF" -DestinationPath "..\ProShowPDF-windows-x64.zip" -Force
+& "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" /DAppVersion=<version> packaging\installer.iss
 ```
 
 **Bundling:** The spec resolves pinned Chromium revision from `playwright/driver/package/browsers.json` and bundles only the active browser + headless shell + ffmpeg, then uses `packaging/rthook_playwright.py` to redirect `PLAYWRIGHT_BROWSERS_PATH` at runtime.
 
-**Distribution:** Deliver `ProShowPDF-windows-x64.zip` (312 MB); users extract and run ProShowPDF.exe with no installation needed. The fixed asset name keeps a stable landing-page link: `https://github.com/PshowGit/ProShowPDF/releases/latest/download/ProShowPDF-windows-x64.zip` always serves the newest release. See DOWNLOAD_GUIDE.html for user instructions.
+**Distribution:** Deliver `ProShowPDF-Setup.exe` (233 MB); users run it (per-user install under `%LOCALAPPDATA%\Programs\ProShowPDF`, Start menu entry, uninstaller in Apps & features; unsigned, so SmartScreen warns once). The fixed asset name keeps a stable landing-page link: `https://github.com/PshowGit/ProShowPDF/releases/latest/download/ProShowPDF-Setup.exe` always serves the newest release. See DOWNLOAD_GUIDE.html for user instructions.
 
-**Releasing:** Bump `proshowpdf/__init__.py:__version__`, then run `rebuild.bat` (builds the zip) and `deploy.bat` (creates GitHub Release `vX.Y.Z`). Both read the tag from `__version__`, so the build and the release tag can't drift — and the in-app update check compares the running `__version__` against the latest release tag. `deploy.bat` refuses to publish if that tag already exists (a reminder that `__version__` wasn't bumped). `deploy.bat` needs the GitHub CLI; it locates `gh` via PATH and falls back to `%ProgramFiles%\GitHub CLI\gh.exe`.
+**Verifying the installer:** `powershell -NoProfile -ExecutionPolicy Bypass -File packagingerify_installer.ps1` silently installs (into a path with a space), upgrades in place (checks stale `_internal` files are removed) and uninstalls.
+
+**Releasing:** Bump `proshowpdf/__init__.py:__version__`, then run `rebuild.bat` (builds the setup) and `deploy.bat` (creates GitHub Release `vX.Y.Z`). Both read the tag from `__version__`, so the build and the release tag can't drift — and the in-app update check compares the running `__version__` against the latest release tag. `deploy.bat` refuses to publish if that tag already exists (a reminder that `__version__` wasn't bumped). `deploy.bat` needs the GitHub CLI; it locates `gh` via PATH and falls back to `%ProgramFiles%\GitHub CLI\gh.exe`.
 
 **Editing the `.bat` scripts (gotcha):** they must keep **CRLF** line endings — `cmd.exe` misparses `if(...)` blocks in LF files ("not was unexpected at this time"), and the Edit/Write tools write LF. `.gitattributes` enforces `*.bat eol=crlf`; if a tool rewrites a script as LF, convert it back (`read bytes → replace \r\n with \n → \n with \r\n`) before it ships. Also never put unescaped parentheses in an `echo` **inside** an `if(...)` block — the `)` closes the block early.
 
