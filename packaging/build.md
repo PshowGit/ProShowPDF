@@ -9,4 +9,12 @@ pyinstaller packaging\proshowpdf.spec --noconfirm
 ```
 
 Output: `dist\ProShowPDF\ProShowPDF.exe` (cartella onedir, con Chromium bundlato).
-Distribuisci l'intera cartella `dist\ProShowPDF`.
+Setup (Inno Setup 6, `winget install JRSoftware.InnoSetup`):
+
+```bat
+ISCC /DAppVersion=<versione> packaging\installer.iss
+```
+
+Output: `ProShowPDF-Setup.exe` nella root (installazione per-utente, senza admin).
+`rebuild.bat` esegue entrambi i passaggi. Verifica: `packagingerify_installer.ps1`.
+Si distribuisce `ProShowPDF-Setup.exe`, non piu' la cartella `dist\ProShowPDF`.

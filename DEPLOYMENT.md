@@ -3,7 +3,7 @@
 ## Build Status
 
 ✅ **Executable built:** `dist\ProShowPDF\ProShowPDF.exe` (3.5 MB)
-✅ **Distribution package:** `ProShowPDF-v1.0.0-windows-x64.zip` (312 MB)
+✅ **Distribution package:** `ProShowPDF-Setup.exe` (circa 233 MB, built by `rebuild.bat` with Inno Setup)
 ✅ **Source:** https://github.com/PshowGit/ProShowPDF (master branch)
 
 ---
@@ -18,7 +18,7 @@
    - **Tag version:** `v1.0.0`
    - **Release title:** `ProShow PDF v1.0.0`
    - **Description:** (see below)
-   - **Attach binaries:** Upload `ProShowPDF-v1.0.0-windows-x64.zip`
+   - **Attach binaries:** Upload `ProShowPDF-Setup.exe`
 4. Click **"Publish release"**
 
 ### Option B: Via GitHub CLI (if installed)
@@ -28,7 +28,7 @@ cd D:\Programmi\ProShowPDF
 gh release create v1.0.0 \
   --title "ProShow PDF v1.0.0" \
   --notes "Web-to-PDF converter for Windows x64. See README.md for features and usage." \
-  ProShowPDF-v1.0.0-windows-x64.zip
+  ProShowPDF-Setup.exe
 ```
 
 ### Option C: Via git + curl (requires GITHUB_TOKEN)
@@ -61,12 +61,12 @@ Convert web pages to single-page continuous PDFs with high visual fidelity.
 ## System Requirements
 
 - Windows 10/11 64-bit (x64)
-- No installation needed — extract and run
+- Per-user installer, no administrator rights needed
 
 ## How to Use
 
-1. Extract `ProShowPDF-v1.0.0-windows-x64.zip`
-2. Run `ProShowPDF\ProShowPDF.exe`
+1. Run `ProShowPDF-Setup.exe` and follow the wizard
+2. Start ProShow PDF from the Start menu
 3. Paste URLs or drag-and-drop txt/csv/xlsx files
 4. Adjust settings (width, parallel jobs, timeout, retries, etc.)
 5. Click "Converti" and wait for completion
