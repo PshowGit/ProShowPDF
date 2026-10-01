@@ -21,7 +21,7 @@ from proshowpdf.updater import UpdateCancelled, UpdateError, Updater
 
 log = logging.getLogger(__name__)
 
-_MAX_NOTES_CHARS = 4000
+_MAX_NOTES_CHARS = 700
 _MB = 1024 * 1024
 
 
@@ -100,12 +100,16 @@ class UpdateFlow(QObject):
         installable = self._updater.can_auto_update(release)
         box = QMessageBox(self._window)
         box.setIcon(QMessageBox.Icon.Information)
-        box.setWindowTitle("Aggiornamento disponibile")
-        box.setText("È disponibile una nuova versione di ProShowPDF")
+        box.setWindowTitle("Nuova versione disponibile")
+        box.setText("È disponibile una nuova versione di ProShowPDF.")
         info = (
-            f"Versione installata: {__version__}\n"
-            f"Nuova versione: {release.version.lstrip('vV')}"
+            f"Versione installata:  {__version__}\n"
+            f"Nuova versione:       {release.version.lstrip('vV')}"
         )
+        notes = release.release_notes.strip()
+        if notes:
+            shown = notes[:_MAX_NOTES_CHARS]
+            info += "\n\nNovità:\n" + shown + ("…" if len(notes) > len(shown) else "")
         if not installable:
             info += (
                 "\n\nQuesta installazione non supporta l'aggiornamento automatico "
@@ -115,13 +119,11 @@ class UpdateFlow(QObject):
                 "scarica il setup dalla pagina della release."
             )
         box.setInformativeText(info)
-        if release.release_notes:
-            box.setDetailedText("Novità\n\n" + release.release_notes[:_MAX_NOTES_CHARS])
         primary = box.addButton(
-            "Aggiorna ora" if installable else "Apri pagina download",
+            "Scarica aggiornamento" if installable else "Apri pagina download",
             QMessageBox.ButtonRole.AcceptRole,
         )
-        box.addButton("Più tardi", QMessageBox.ButtonRole.RejectRole)
+        box.addButton("Ricordamelo più tardi", QMessageBox.ButtonRole.RejectRole)
         skip = box.addButton("Salta questa versione", QMessageBox.ButtonRole.ActionRole)
         box.setDefaultButton(primary)
         box.exec()

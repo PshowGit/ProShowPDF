@@ -6,6 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Purpose:** Desktop application (PySide6 GUI + Playwright/Chromium headless) that converts web pages to single-page continuous PDFs with high visual fidelity.
 
+**Version:** the only source of truth is `proshowpdf/__init__.py:__version__` (the `version` in `pyproject.toml` is stale and unused).
+
 **Stack:** Python 3.13, PySide6 6.8.1, Playwright 1.49 (Chromium headless), asyncio, pytest, PyInstaller (onedir), openpyxl 3.1.2, xlrd 2.0.1, PyMuPDF 1.27.2.3.
 
 ---
@@ -22,7 +24,7 @@ playwright install chromium
 # Run
 python -m proshowpdf
 
-# Tests
+# Tests (asyncio_mode=auto, testpaths=tests; no linter/type checker is configured)
 pytest -q
 
 # Build (onedir distributable)
@@ -49,12 +51,12 @@ rebuild.bat
    - `converter_engine.py` — Batch orchestration: asyncio.Semaphore for concurrency cap, retry/backoff, progress callbacks, cancellation, supports optional custom_filenames for per-URL PDF naming
 
 2. **Bridge (`proshowpdf/bridge/`)** — Qt ↔ Async boundary
-   - `controller.py` — ConversionController(QObject): QThread hosting asyncio event loop, emits Qt signals (progress, finished, failed, cancelled), accepts commands (start, cancel, shutdown)
+   - `controller.py` — ConversionController(QObject): a plain `threading.Thread` hosting the asyncio event loop (not a QThread), emits Qt signals (progress, finished, failed, cancelled), accepts commands (start, cancel, shutdown)
 
 3. **UI (`proshowpdf/ui/`)** — Pure PySide6
    - `main_window.py` — Assembles widgets, wires controller signals/slots; on batch end/failure/cancel pops a system-tray toast + taskbar flash + beep (`_notify`, degrades gracefully when no system tray)
    - `widgets/` — UrlInput (drag-drop txt/csv/xlsx/xls with optional custom filenames in column 2, real-time URL counter), OptionsPanel (settings form), ProgressView (realtime bar + status list), ResultsPanel (summary + CSV export + open-folder)
-   - `theme.py` — Apply dark/light QSS stylesheets from `resources/qss/`
+   - `theme.py` — Apply dark/light QSS stylesheets from `resources/qss/`; the saved choice lives in QSettings and defaults to **light** (`SettingsStore.load_theme`)
    - `animations.py` — fade_in helper (micro-interactions)
 
 **Auto-update** (GitHub Releases + SHA-256 + Inno Setup; no separate updater exe). See "Auto-Update" below.
@@ -69,7 +71,7 @@ rebuild.bat
 ## Key Design Decisions
 
 ### Concurrency Model
-- **One async event loop in a QThread worker** (not Qt thread pool). Single Chromium instance reused across all URLs.
+- **One async event loop in a dedicated `threading.Thread`** (not a Qt thread pool); the browser is launched per batch inside `ConverterEngine.run`, so no Chromium process exists while idle. Single Chromium instance reused across all URLs.
 - **Semaphore governs concurrency** (default 3 simultaneous conversions).
 - **Cancellation is cooperative:** `task.cancel()` → `finally` blocks close pages/contexts/browser (no orphan processes).
 
@@ -225,7 +227,7 @@ Recompiles the exe with PyInstaller, then builds `ProShowPDF-Setup.exe` (233 MB,
 
 ### Auto-Update
 
-Flow: startup check → newer release? → dialog (Aggiorna ora / Più tardi / Salta questa versione) → download to `%TEMP%\ProShowPDF\updates\<version>\` → SHA-256 vs GitHub `digest` → `MainWindow.close()` (stops controller/event loop; no Chromium exists when idle) → `ProShowPDF-Setup.exe /SILENT /NORESTART /relaunch=1` → Inno `[Run]` entry `Check: ShouldRelaunch` restarts the app in the same folder.
+Flow: startup check → newer release? → dialog (Scarica aggiornamento / Ricordamelo più tardi / Salta questa versione; nothing is downloaded until the user clicks) → download to `%TEMP%\ProShowPDF\updates\<version>\` → SHA-256 vs GitHub `digest` → `MainWindow.close()` (stops controller/event loop; no Chromium exists when idle) → `ProShowPDF-Setup.exe /SILENT /NORESTART /relaunch=1` → Inno `[Run]` entry `Check: ShouldRelaunch` restarts the app in the same folder.
 - Only the asset named exactly `ProShowPDF-Setup.exe` is used, with an `https://github.com/...` URL (redirects must stay HTTPS). No token, no `SHA256SUMS.txt`.
 - Installs without `unins000.exe` next to the exe (old ZIP installs, dev runs) are **not** auto-updated: the dialog offers the release page instead. Same fallback when the asset or digest is missing.
 - Never offered/installed while a conversion runs: `offer_pending()` is called when the batch finishes/fails/is cancelled.
