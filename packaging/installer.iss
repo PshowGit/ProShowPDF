@@ -21,6 +21,7 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 CloseApplications=yes
+RestartApplications=no
 
 [Languages]
 Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
@@ -41,3 +42,11 @@ Name: "{autodesktop}\ProShow PDF"; Filename: "{app}\ProShowPDF.exe"; Tasks: desk
 
 [Run]
 Filename: "{app}\ProShowPDF.exe"; Description: "{cm:LaunchProgram,ProShow PDF}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ProShowPDF.exe"; Flags: nowait runasoriginaluser; Check: ShouldRelaunch
+
+[Code]
+{ The in-app updater runs this setup with /relaunch=1 and expects the app back. }
+function ShouldRelaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
