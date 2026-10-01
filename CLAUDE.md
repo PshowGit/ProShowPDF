@@ -57,8 +57,11 @@ rebuild.bat
    - `theme.py` — Apply dark/light QSS stylesheets from `resources/qss/`
    - `animations.py` — fade_in helper (micro-interactions)
 
-**Update check:** `proshowpdf/update_checker.py` — `UpdateChecker` (QThread) polls the GitHub Releases API on startup and signals `main_window` to offer a download link when a newer tag than `__version__` exists. Silent on offline/up-to-date.
-**Persistence:** `proshowpdf/persistence/settings_store.py` (QSettings wrapper)
+**Auto-update** (GitHub Releases + SHA-256 + Inno Setup; no separate updater exe). See "Auto-Update" below.
+- `proshowpdf/update_checker.py` — `UpdateChecker` (QThread) polls `releases/latest` once per session; `fetch_latest_release()` returns `ReleaseInfo` incl. the `ProShowPDF-Setup.exe` asset (url, size, sha256 from GitHub's `digest`). Semver compare with prerelease handling (`is_newer`, `should_offer`). Silent on any failure.
+- `proshowpdf/updater.py` — no Qt: `Updater` (`is_updatable_installation`, `prepare` = download + verify, `launch`), `download_installer`, `verify_sha256`. Extra verifiers (e.g. code signing) plug in via `Updater(verifiers=...)`.
+- `proshowpdf/ui/update_flow.py` — `UpdateFlow`: dialogs, progress, deferral while a batch runs, shutdown handoff. `MainWindow` only owns an `UpdateFlow` and the `_running` flag.
+**Persistence:** `proshowpdf/persistence/settings_store.py` (QSettings wrapper; also `auto_update_enabled` — default true, no UI; set it to false in `HKCU\Software\ProfessionalShow\ProShowPDF` to disable the startup check — and `skipped_version`)
 **Logging:** `proshowpdf/logging_setup.py` (RotatingFileHandler to `%LOCALAPPDATA%/ProShowPDF/logs/`)
 
 ---
@@ -155,7 +158,9 @@ pytest --cov=proshowpdf tests/
 - `tests/test_page_converter.py` — Height/dimension logic, `_navigated_away`, convert_page (AsyncMock page)
 - `tests/test_cookie_banner.py` — dismissal click flow + `remove_blocking_overlays` + `remove_floating_widgets` (mock page)
 - `tests/test_pdf_postprocess.py` — whitespace-trim row scan + crop (synthetic PyMuPDF PDFs)
-- `tests/test_update_checker.py` — version compare + GitHub API parsing (mocked `urlopen`)
+- `tests/test_update_checker.py` — semver/prerelease compare, release + asset/digest parsing, network/JSON failures (mocked `urlopen`)
+- `tests/test_updater.py` — download (progress, interrupt, cancel, size), SHA-256, untrusted URLs, launch args, `unins000.exe` rule (fake opener/launcher, no network)
+- `tests/test_update_flow.py` — defer while busy, skipped version (offscreen Qt)
 
 Note: UI/notification paths use modal `QMessageBox`/system tray; smoke-test with `QT_QPA_PLATFORM=offscreen` and avoid calling the modal slots (`_on_failed`/`_on_cancelled`) headless — they block.
 
@@ -217,6 +222,17 @@ Recompiles the exe with PyInstaller, then builds `ProShowPDF-Setup.exe` (233 MB,
 **Verifying the installer:** `powershell -NoProfile -ExecutionPolicy Bypass -File packagingerify_installer.ps1` silently installs (into a path with a space), upgrades in place (checks stale `_internal` files are removed) and uninstalls.
 
 **Releasing:** Bump `proshowpdf/__init__.py:__version__`, then run `rebuild.bat` (builds the setup) and `deploy.bat` (creates GitHub Release `vX.Y.Z`). Both read the tag from `__version__`, so the build and the release tag can't drift — and the in-app update check compares the running `__version__` against the latest release tag. `deploy.bat` refuses to publish if that tag already exists (a reminder that `__version__` wasn't bumped). `deploy.bat` needs the GitHub CLI; it locates `gh` via PATH and falls back to `%ProgramFiles%\GitHub CLI\gh.exe`.
+
+### Auto-Update
+
+Flow: startup check → newer release? → dialog (Aggiorna ora / Più tardi / Salta questa versione) → download to `%TEMP%\ProShowPDF\updates\<version>\` → SHA-256 vs GitHub `digest` → `MainWindow.close()` (stops controller/event loop; no Chromium exists when idle) → `ProShowPDF-Setup.exe /SILENT /NORESTART /relaunch=1` → Inno `[Run]` entry `Check: ShouldRelaunch` restarts the app in the same folder.
+- Only the asset named exactly `ProShowPDF-Setup.exe` is used, with an `https://github.com/...` URL (redirects must stay HTTPS). No token, no `SHA256SUMS.txt`.
+- Installs without `unins000.exe` next to the exe (old ZIP installs, dev runs) are **not** auto-updated: the dialog offers the release page instead. Same fallback when the asset or digest is missing.
+- Never offered/installed while a conversion runs: `offer_pending()` is called when the batch finishes/fails/is cancelled.
+- Any error (offline, rate limit, bad hash, cancel, launch failure) keeps the current version; a failed launch after shutdown relaunches the current exe.
+- Settings and logs live outside the install dir and survive the upgrade; `AppId` in `installer.iss` must never change.
+- Limits: the installer is **not code-signed** (SHA-256 only proves it matches what the release publishes); every update downloads the full ~234 MB; versions released before this feature (<= 1.0.3) must be updated manually once.
+- Release test: publish `vX.Y.Z` with `ProShowPDF-Setup.exe`, start an older installed build and follow the dialog. Offline upgrade check (safe, uses a test AppId): `powershell -File packaging\verify_update_upgrade.ps1`. `verify_installer.ps1` refuses to run when ProShow PDF is installed (same AppId).
 
 **Editing the `.bat` scripts (gotcha):** they must keep **CRLF** line endings — `cmd.exe` misparses `if(...)` blocks in LF files ("not was unexpected at this time"), and the Edit/Write tools write LF. `.gitattributes` enforces `*.bat eol=crlf`; if a tool rewrites a script as LF, convert it back (`read bytes → replace \r\n with \n → \n with \r\n`) before it ships. Also never put unescaped parentheses in an `echo` **inside** an `if(...)` block — the `)` closes the block early.
 

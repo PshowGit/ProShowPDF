@@ -42,3 +42,12 @@ class SettingsStore:
 
     def save_theme(self, theme: str) -> None:
         self._qs.setValue("theme", theme)
+
+    def auto_update_enabled(self) -> bool:
+        return self._qs.value("auto_update_enabled", True, bool)
+
+    def skipped_version(self) -> str:
+        return self._qs.value("skipped_version", "", str)
+
+    def set_skipped_version(self, version: str) -> None:
+        self._qs.setValue("skipped_version", version)

@@ -5,8 +5,7 @@ import logging
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices, QIcon, QPixmap
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
     QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget,
@@ -19,6 +18,7 @@ from proshowpdf.persistence.settings_store import SettingsStore
 from proshowpdf.update_checker import UpdateChecker
 from proshowpdf.ui.animations import cross_fade_swap, fade_in, slide_fade_in
 from proshowpdf.ui.theme import apply_theme
+from proshowpdf.ui.update_flow import UpdateFlow
 from proshowpdf.ui.widgets.card import Card
 from proshowpdf.ui.widgets.options_panel import OptionsPanel
 from proshowpdf.ui.widgets.output_picker import OutputPicker
@@ -37,6 +37,7 @@ class MainWindow(QMainWindow):
         self._controller = controller
         self._store = store
         self._theme = store.load_theme()
+        self._running = False
         self.setWindowTitle(f"ProShow PDF v{__version__}")
         icon_path = _RESOURCES / "ProShowPDF.ico"
         if icon_path.exists():
@@ -94,9 +95,14 @@ class MainWindow(QMainWindow):
 
         # Check GitHub for a newer release in the background; silent if offline
         # or up to date.
-        self._update_checker = UpdateChecker()
-        self._update_checker.update_available.connect(self._on_update_available)
-        self._update_checker.start()
+        self._update_flow = UpdateFlow(self, store, is_busy=lambda: self._running)
+        self._update_checker: UpdateChecker | None = None
+        if store.auto_update_enabled():
+            self._update_checker = UpdateChecker()
+            self._update_checker.update_available.connect(
+                self._update_flow.on_update_available
+            )
+            self._update_checker.start()
 
     # ---- Layout builders --------------------------------------------------
     def _build_header(self) -> QHBoxLayout:
@@ -203,6 +209,7 @@ class MainWindow(QMainWindow):
         self._controller.start(urls, settings, custom_filenames)
 
     def _set_running(self, running: bool) -> None:
+        self._running = running
         self._start_btn.setEnabled(not running)
         self._start_btn.setText("Conversione in corso…" if running else "Converti")
         self._cancel_btn.setEnabled(running)
@@ -217,28 +224,19 @@ class MainWindow(QMainWindow):
             "Conversione completata",
             f"{done} completate · {errors} errori · {len(results)} totali",
         )
+        self._update_flow.offer_pending()
 
     def _on_failed(self, message: str) -> None:
         self._set_running(False)
         self._notify("Conversione fallita", message)
         QMessageBox.critical(self, "Errore", message)
+        self._update_flow.offer_pending()
 
     def _on_cancelled(self) -> None:
         self._set_running(False)
         self._notify("Conversione annullata", "Batch annullato.")
         QMessageBox.information(self, "Annullato", "Batch annullato.")
-
-    def _on_update_available(self, version: str, url: str) -> None:
-        box = QMessageBox(self)
-        box.setWindowTitle("Aggiornamento disponibile")
-        box.setText(f"È disponibile la versione {version}.")
-        box.setInformativeText("Vuoi aprire la pagina di download?")
-        box.setStandardButtons(
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-        )
-        box.setDefaultButton(QMessageBox.StandardButton.Yes)
-        if box.exec() == QMessageBox.StandardButton.Yes:
-            QDesktopServices.openUrl(QUrl(url))
+        self._update_flow.offer_pending()
 
     def _on_clear(self) -> None:
         """Reset form to default values."""
@@ -268,6 +266,6 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, event) -> None:  # noqa: N802 — Qt override
         self._controller.shutdown()
-        if self._update_checker.isRunning():
+        if self._update_checker is not None and self._update_checker.isRunning():
             self._update_checker.wait(2000)
         super().closeEvent(event)

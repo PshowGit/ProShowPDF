@@ -1,7 +1,14 @@
-param([string]$Setup = "ProShowPDF-Setup.exe")
+param([string]$Setup = "ProShowPDF-Setup.exe", [switch]$Force)
 
 $ErrorActionPreference = "Stop"
 $setupPath = (Resolve-Path $Setup).Path
+
+# The setup's AppId is fixed, so a test install/uninstall would replace and then
+# delete the registration of a real installation on this machine.
+$realKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{B6F1C3A2-5D7E-4C8B-9A41-2E0F6D3B7C95}_is1"
+if ((Test-Path $realKey) -and -not $Force) {
+    throw "ProShow PDF is installed on this machine; run this on a clean machine or pass -Force."
+}
 $dir = Join-Path $env:TEMP "psp installer test"
 $exe = Join-Path $dir "ProShowPDF.exe"
 $unins = Join-Path $dir "unins000.exe"
