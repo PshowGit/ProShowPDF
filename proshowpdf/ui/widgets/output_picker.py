@@ -1,7 +1,7 @@
 """Standalone output-folder picker: a read-only path field plus a Browse button."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QFileDialog, QHBoxLayout, QLineEdit, QPushButton, QWidget,
 )
@@ -9,6 +9,8 @@ from PySide6.QtWidgets import (
 
 class OutputPicker(QWidget):
     """Holds the chosen output directory; exposes path()/set_path()."""
+
+    path_changed = Signal(str)
 
     def __init__(self) -> None:
         super().__init__()
@@ -18,6 +20,8 @@ class OutputPicker(QWidget):
 
         self._output = QLineEdit()
         self._output.setReadOnly(True)
+        self._output.setAccessibleName("Cartella di destinazione")
+        self._output.textChanged.connect(self.path_changed)
         self._output.setPlaceholderText("Nessuna cartella selezionata")
         browse = QPushButton("Sfoglia…")
         browse.setObjectName("secondary")

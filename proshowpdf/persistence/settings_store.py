@@ -7,13 +7,21 @@ from proshowpdf.core.models import ConflictPolicy, ConversionSettings
 
 _ORG = "ProfessionalShow"
 _APP = "ProShowPDF"
+# ConversionSettings boolean field -> registry key.
+_FLAGS = {
+    "handle_cookie_banners": "cookies",
+    "remove_widgets": "remove_widgets",
+    "expand_hidden": "expand_hidden",
+    "product_only": "product_only",
+    "attach_images": "attach_images",
+}
 
 
 class SettingsStore:
-    """Loads/saves ConversionSettings (+ theme) via QSettings."""
+    """Loads/saves ConversionSettings via QSettings."""
 
-    def __init__(self) -> None:
-        self._qs = QSettings(_ORG, _APP)
+    def __init__(self, qs: QSettings | None = None) -> None:
+        self._qs = qs if qs is not None else QSettings(_ORG, _APP)
 
     def load_settings(self, default_output_dir: str) -> ConversionSettings:
         qs = self._qs
@@ -23,8 +31,11 @@ class SettingsStore:
             max_concurrency=int(qs.value("max_concurrency", 3)),
             timeout_ms=int(qs.value("timeout_ms", 30_000)),
             retries=int(qs.value("retries", 2)),
-            handle_cookie_banners=qs.value("cookies", True, bool),
             conflict_policy=ConflictPolicy(qs.value("conflict", "rename", str)),
+            **{
+                name: qs.value(key, getattr(ConversionSettings, name), bool)
+                for name, key in _FLAGS.items()
+            },
         )
 
     def save_settings(self, s: ConversionSettings) -> None:
@@ -34,14 +45,10 @@ class SettingsStore:
         qs.setValue("max_concurrency", s.max_concurrency)
         qs.setValue("timeout_ms", s.timeout_ms)
         qs.setValue("retries", s.retries)
-        qs.setValue("cookies", s.handle_cookie_banners)
         qs.setValue("conflict", s.conflict_policy.value)
-
-    def load_theme(self) -> str:
-        return self._qs.value("theme", "light", str)
-
-    def save_theme(self, theme: str) -> None:
-        self._qs.setValue("theme", theme)
+        for name, key in _FLAGS.items():
+            qs.setValue(key, getattr(s, name))
+        qs.sync()
 
     def auto_update_enabled(self) -> bool:
         return self._qs.value("auto_update_enabled", True, bool)

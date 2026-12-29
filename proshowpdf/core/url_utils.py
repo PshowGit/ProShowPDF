@@ -1,7 +1,7 @@
 """URL validation, normalization and list parsing (text/.txt/.csv)."""
 from __future__ import annotations
 
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 _ALLOWED_SCHEMES = {"http", "https"}
 
@@ -53,3 +53,13 @@ def parse_urls(text: str) -> list[str]:
             seen.add(url)
             out.append(url)
     return out
+
+
+def navigated_away(current: str, original: str) -> bool:
+    """True if a click left the originally requested page.
+
+    Compares host and path (ignoring query/fragment) so a click that
+    only tweaks query params is not mistaken for navigating off the page.
+    """
+    a, b = urlsplit(current), urlsplit(original)
+    return (a.netloc, a.path) != (b.netloc, b.path)

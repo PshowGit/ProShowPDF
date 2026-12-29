@@ -31,6 +31,13 @@ class ConversionSettings:
     conflict_policy: ConflictPolicy = ConflictPolicy.RENAME
     device_scale_factor: float = 1.0
     min_height_px: int = 100
+    remove_widgets: bool = True
+    expand_hidden: bool = True
+    product_only: bool = True
+    attach_images: bool = False
+    # Taken from the user's Windows session at runtime, never persisted.
+    locale: str = "it-IT"
+    color_scheme: str = "light"
 
 
 @dataclass
@@ -52,3 +59,7 @@ class JobResult:
     error_type: str | None = None
     error_message: str | None = None
     timestamp: datetime = field(default_factory=datetime.now)
+    warnings: list[str] = field(default_factory=list)
+    images_attached: int = 0
+    images_failed: int = 0
+    images_gallery: int = 0

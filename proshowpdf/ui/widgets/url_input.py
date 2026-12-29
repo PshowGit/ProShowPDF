@@ -8,11 +8,11 @@ from PySide6.QtGui import (
     QColor, QDragEnterEvent, QDropEvent, QSyntaxHighlighter, QTextCharFormat,
 )
 from PySide6.QtWidgets import (
-    QFileDialog, QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QVBoxLayout,
-    QWidget,
+    QFileDialog, QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget,
 )
 
 from proshowpdf.core.url_utils import is_valid_url, normalize_url, parse_urls
+from proshowpdf.ui.theme import color
 
 
 def _cell_to_str(value: object) -> str:
@@ -40,14 +40,13 @@ class UrlHighlighter(QSyntaxHighlighter):
 
     def __init__(self, document) -> None:
         super().__init__(document)
-        self._fmt = QTextCharFormat()
-        self._fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.WaveUnderline)
-        self._fmt.setUnderlineColor(QColor("#ff6b6b"))
-        self._fmt.setForeground(QColor("#ff8585"))
-
     def highlightBlock(self, text: str) -> None:
         if _line_is_invalid(text):
-            self.setFormat(0, len(text), self._fmt)
+            fmt = QTextCharFormat()
+            fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.WaveUnderline)
+            fmt.setUnderlineColor(QColor(color("error")))
+            fmt.setForeground(QColor(color("error")))
+            self.setFormat(0, len(text), fmt)
 
 
 class DragDropPlainText(QPlainTextEdit):
@@ -196,40 +195,53 @@ class DragDropPlainText(QPlainTextEdit):
 class UrlInput(QWidget):
     """Textarea for URLs with drag-and-drop and file import (txt, csv, xlsx)."""
 
+    urls_changed = Signal()
+
     def __init__(self) -> None:
         super().__init__()
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(10)
+        layout.setSpacing(6)
 
         self._editor = DragDropPlainText()
         self._editor.setObjectName("dropZone")
-        self._editor.setPlaceholderText(
-            "https://example.com\nexample.org/page\n\n…oppure trascina qui un file txt / csv / xlsx"
-        )
+        self._editor.setPlaceholderText("https://example.com\nexample.org/pagina")
         self._editor.setMinimumHeight(150)
+        self._editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self._editor.setTabChangesFocus(True)
+        self._editor.setAccessibleName("Sorgente URL")
         self._highlighter = UrlHighlighter(self._editor.document())
         self._editor.textChanged.connect(self._update_counter)
-        layout.addWidget(self._editor)
+        layout.addWidget(self._editor, 1)
 
         row = QHBoxLayout()
-        self._url_counter = QLabel("0 URL caricate")
+        row.setSpacing(12)
+        hint = QLabel("Un indirizzo per riga, oppure trascina qui un file TXT, CSV, XLSX "
+                      "o XLS. La 2ª colonna del file è il nome del PDF.")
+        hint.setObjectName("hint")
+        hint.setWordWrap(True)
+        row.addWidget(hint, 1)
+        self._url_counter = QLabel("0 URL")
         self._url_counter.setObjectName("counter")
-        row.addWidget(self._url_counter)
-        row.addStretch()
-        import_btn = QPushButton("Importa da file…")
-        import_btn.setObjectName("secondary")
-        import_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        import_btn.clicked.connect(self._import_file)
-        row.addWidget(import_btn)
+        row.addWidget(self._url_counter, 0, Qt.AlignmentFlag.AlignTop)
         layout.addLayout(row)
 
-    def _import_file(self) -> None:
+    def import_file(self) -> None:
         path, _ = QFileDialog.getOpenFileName(
-            self, "Importa URL", "", "Testo/CSV/Excel (*.txt *.csv *.xlsx *.xls)"
+            self, "Importa elenco", "", "Testo/CSV/Excel (*.txt *.csv *.xlsx *.xls)"
         )
         if path:
             self._editor._load_file(Path(path))
+
+    def set_text(self, text: str) -> None:
+        self._editor.setPlainText(text)
+
+    def clear(self) -> None:
+        self._editor._custom_names.clear()
+        self._editor.clear()
+
+    def counter_text(self) -> str:
+        return self._url_counter.text()
 
     def _update_counter(self) -> None:
         """Update URL counter: how many lines are valid vs. need fixing."""
@@ -238,15 +250,19 @@ class UrlInput(QWidget):
             1 for line in self._editor.toPlainText().splitlines()
             if _line_is_invalid(line)
         )
-        suffix = "URL valida" if valid == 1 else "URL valide"
-        text = f"{valid} {suffix}"
+        text = f"{valid} URL"
         if invalid:
             plural = "riga" if invalid == 1 else "righe"
             text += (
-                f"<span style='color:#ff6b6b'>"
+                f"<span style='color:{color('error')}'>"
                 f"&nbsp;&nbsp;·&nbsp;&nbsp;{invalid} {plural} da correggere</span>"
             )
         self._url_counter.setText(text)
+        if self._editor.property("hasErrors") != bool(invalid):
+            self._editor.setProperty("hasErrors", bool(invalid))
+            self._editor.style().unpolish(self._editor)
+            self._editor.style().polish(self._editor)
+        self.urls_changed.emit()
 
     def urls(self) -> list[str]:
         """Return normalized, validated, de-duplicated URLs."""

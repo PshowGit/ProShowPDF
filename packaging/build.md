@@ -16,5 +16,5 @@ ISCC /DAppVersion=<versione> packaging\installer.iss
 ```
 
 Output: `ProShowPDF-Setup.exe` nella root (installazione per-utente, senza admin).
-`rebuild.bat` esegue entrambi i passaggi. Verifica: `packagingerify_installer.ps1`.
+`rebuild.bat` esegue entrambi i passaggi. Verifica: `packaging\verify_installer.ps1`.
 Si distribuisce `ProShowPDF-Setup.exe`, non piu' la cartella `dist\ProShowPDF`.
