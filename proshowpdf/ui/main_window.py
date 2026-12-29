@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QHBoxLayout, QLabel, QMainWindow, QMessageBox,
-    QPushButton, QSystemTrayIcon, QVBoxLayout, QWidget,
+    QPushButton, QScrollArea, QSystemTrayIcon, QVBoxLayout, QWidget,
 )
 
 from proshowpdf import __version__
@@ -17,8 +17,10 @@ from proshowpdf.core.models import ConversionSettings, JobResult, JobStatus
 from proshowpdf.persistence.settings_store import SettingsStore
 from proshowpdf.update_checker import UpdateChecker
 from proshowpdf.ui.animations import cross_fade_swap, fade_in, slide_fade_in
+from proshowpdf.ui.login_dialog import LoginDialog
 from proshowpdf.ui.theme import apply_theme
 from proshowpdf.ui.update_flow import UpdateFlow
+from proshowpdf.ui.user_environment import with_user_environment
 from proshowpdf.ui.widgets.card import Card
 from proshowpdf.ui.widgets.options_panel import OptionsPanel
 from proshowpdf.ui.widgets.output_picker import OutputPicker
@@ -88,7 +90,12 @@ class MainWindow(QMainWindow):
         self._activity_card.add(self._results)
         root.addWidget(self._activity_card, 1)
 
-        self.setCentralWidget(central)
+        # Scrolls on small screens: squeezed layouts would overlap the controls.
+        scroll = QScrollArea()
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(central)
+        self.setCentralWidget(scroll)
 
         self._tray = self._build_tray()
         self._wire_signals(controller)
@@ -157,6 +164,11 @@ class MainWindow(QMainWindow):
         buttons.addWidget(self._cancel_btn)
         buttons.addWidget(self._clear_btn)
         buttons.addStretch()
+        self._login_btn = QPushButton("Accedi al sito")
+        self._login_btn.setObjectName("secondary")
+        self._login_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self._login_btn.setToolTip("Accedi a un sito per convertire le pagine riservate")
+        buttons.addWidget(self._login_btn)
         return buttons
 
     def _build_tray(self) -> QSystemTrayIcon | None:
@@ -185,6 +197,7 @@ class MainWindow(QMainWindow):
         self._cancel_btn.clicked.connect(self._controller.cancel)
         self._clear_btn.clicked.connect(self._on_clear)
         self._theme_btn.clicked.connect(self._toggle_theme)
+        self._login_btn.clicked.connect(self._on_login)
         controller.progress.connect(self._progress.update)
         controller.finished.connect(self._on_finished)
         controller.failed.connect(self._on_failed)
@@ -206,7 +219,7 @@ class MainWindow(QMainWindow):
         slide_fade_in(self._activity_card)
         self._set_running(True)
         custom_filenames = self._url_input.custom_filenames()
-        self._controller.start(urls, settings, custom_filenames)
+        self._controller.start(urls, with_user_environment(settings), custom_filenames)
 
     def _set_running(self, running: bool) -> None:
         self._running = running
@@ -237,6 +250,12 @@ class MainWindow(QMainWindow):
         self._notify("Conversione annullata", "Batch annullato.")
         QMessageBox.information(self, "Annullato", "Batch annullato.")
         self._update_flow.offer_pending()
+
+    def _on_login(self) -> None:
+        urls = self._url_input.urls()
+        dialog = LoginDialog(self._controller, urls[0] if urls else "", self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def _on_clear(self) -> None:
         """Reset form to default values."""

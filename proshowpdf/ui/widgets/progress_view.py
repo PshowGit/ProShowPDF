@@ -48,6 +48,7 @@ class ProgressView(QWidget):
 
         self._list = QListWidget()
         self._list.setMinimumHeight(100)
+        self._list.setWordWrap(True)
         self._list.itemDoubleClicked.connect(self._on_item_activated)
         layout.addWidget(self._list)
 
@@ -65,6 +66,12 @@ class ProgressView(QWidget):
         label = f"{_ICONS[result.status]}  {result.url}"
         if result.status is JobStatus.ERROR:
             label += f"  —  {result.error_type}: {result.error_message}"
+        if result.images_attached or result.images_gallery:
+            label += f"\n      🖼 immagini allegate: {result.images_attached}"
+            if result.images_gallery:
+                label += f" · in galleria: {result.images_gallery}"
+        if result.warnings:
+            label += "\n      ⚠ " + "\n      ⚠ ".join(result.warnings)
         if result.index in self._rows:
             item = self._rows[result.index]
             item.setText(label)
@@ -80,6 +87,8 @@ class ProgressView(QWidget):
             item.setToolTip("Doppio clic per aprire il PDF")
         else:
             item.setToolTip("")
+        if result.warnings:
+            item.setToolTip("\n".join([item.toolTip(), *result.warnings]).strip())
         if result.status is JobStatus.RUNNING:
             self._current.setText(f"In corso · {result.url}")
         elif completed == total:

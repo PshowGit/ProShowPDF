@@ -18,6 +18,19 @@ _IDLE_HINT = (
 )
 
 
+def write_outcomes_csv(path: str | Path, results: list[JobResult]) -> None:
+    """One row per error and per warning."""
+    with open(path, "w", newline="", encoding="utf-8") as fh:
+        writer = csv.writer(fh)
+        writer.writerow(["url", "error_type", "message", "timestamp"])
+        for r in results:
+            ts = r.timestamp.strftime("%Y-%m-%d %H:%M:%S")
+            if r.status is JobStatus.ERROR:
+                writer.writerow([r.url, r.error_type, r.error_message, ts])
+            for warning in r.warnings:
+                writer.writerow([r.url, "avviso", warning, ts])
+
+
 class ResultsPanel(QWidget):
     """Compact footer: a summary line plus open-folder / export-CSV actions."""
 
@@ -35,7 +48,7 @@ class ResultsPanel(QWidget):
         self._open_btn.setObjectName("secondary")
         self._open_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._open_btn.clicked.connect(self._open_folder)
-        self._export_btn = QPushButton("Esporta errori CSV")
+        self._export_btn = QPushButton("Esporta errori e avvisi CSV")
         self._export_btn.setObjectName("secondary")
         self._export_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self._export_btn.clicked.connect(self._export_csv)
@@ -61,6 +74,11 @@ class ResultsPanel(QWidget):
         err_color = "#ff6b6b" if errors else "#7e8aa8"
         done_word = "completata" if done == 1 else "completate"
         err_word = "errore" if errors == 1 else "errori"
+        warned = sum(1 for r in results if r.warnings)
+        images = sum(r.images_attached for r in results)
+        extra = f"&nbsp;&nbsp;·&nbsp;&nbsp;<b>⚠ {warned} con avvisi</b>" if warned else ""
+        if images:
+            extra += f"&nbsp;&nbsp;·&nbsp;&nbsp;{images} immagini allegate"
         self._summary.setText(
             f"<span style='font-size:15px'>"
             f"<b style='color:{ok_color}'>✓ {done} {done_word}</b>"
@@ -68,26 +86,18 @@ class ResultsPanel(QWidget):
             f"<b style='color:{err_color}'>✗ {errors} {err_word}</b>"
             f"&nbsp;&nbsp;·&nbsp;&nbsp;"
             f"<span style='color:#8fb3ac'>{len(results)} totali</span>"
+            f"{extra}"
             f"</span>"
         )
-        self._export_btn.setEnabled(errors > 0)
+        self._export_btn.setEnabled(errors > 0 or warned > 0)
         self._open_btn.setEnabled(True)
-
-    def _errors(self) -> list[JobResult]:
-        return [r for r in self._results if r.status is JobStatus.ERROR]
 
     def _export_csv(self) -> None:
         path, _ = QFileDialog.getSaveFileName(
-            self, "Esporta errori", "errori.csv", "CSV (*.csv)"
+            self, "Esporta esiti", "esiti.csv", "CSV (*.csv)"
         )
-        if not path:
-            return
-        with open(path, "w", newline="", encoding="utf-8") as fh:
-            writer = csv.writer(fh)
-            writer.writerow(["url", "error_type", "message", "timestamp"])
-            for r in self._errors():
-                ts = r.timestamp.strftime("%Y-%m-%d %H:%M:%S")
-                writer.writerow([r.url, r.error_type, r.error_message, ts])
+        if path:
+            write_outcomes_csv(path, self._results)
 
     def _open_folder(self) -> None:
         if self._output_dir and Path(self._output_dir).exists():

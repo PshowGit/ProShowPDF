@@ -13,6 +13,22 @@ from PySide6.QtWidgets import (
 from proshowpdf.core.models import ConflictPolicy, ConversionSettings
 
 
+# (ConversionSettings field, label, tooltip)
+TOGGLES: list[tuple[str, str, str]] = [
+    ("expand_hidden", "Espandi tab e sezioni nascoste",
+     "Apre tab, accordion, testi troncati e riquadri a scorrimento"),
+    ("product_only", "Solo prodotto",
+     "Sulle schede prodotto toglie menu, piè di pagina, pubblicità, correlati e recensioni"),
+    ("attach_images", "Allega immagini e gallerie al PDF",
+     "Aggiunge in coda al PDF le immagini del contenuto, una per pagina"),
+    ("handle_cookie_banners", "Chiudi banner cookie",
+     "Prova a chiudere automaticamente i banner di consenso"),
+    ("remove_widgets", "Rimuovi widget flottanti",
+     "Nasconde chat, barre social e pulsanti sospesi"),
+]
+_TOGGLES_PER_ROW = 3
+
+
 class OptionsPanel(QWidget):
     """Compact full-width grid of conversion options (no output dir)."""
 
@@ -60,9 +76,13 @@ class OptionsPanel(QWidget):
         self._add_field(grid, 1, 0, "Tentativi (retry)", self._retries)
         self._add_field(grid, 1, 2, "Conflitti file", self._conflict)
 
-        self._cookies = QCheckBox("Chiudi banner cookie")
-        self._cookies.setToolTip("Prova a chiudere automaticamente i banner di consenso")
-        grid.addWidget(self._cookies, 1, 4, 1, 2)
+        self._toggles: dict[str, QCheckBox] = {}
+        for position, (name, label, tooltip) in enumerate(TOGGLES):
+            box = QCheckBox(label)
+            box.setToolTip(tooltip)
+            row, column = divmod(position, _TOGGLES_PER_ROW)
+            grid.addWidget(box, 2 + row, 2 * column, 1, 2)
+            self._toggles[name] = box
 
     @staticmethod
     def _add_field(grid: QGridLayout, row: int, col: int, label: str, field: QWidget) -> None:
@@ -74,7 +94,8 @@ class OptionsPanel(QWidget):
         self._concurrency.setValue(s.max_concurrency)
         self._timeout.setValue(s.timeout_ms // 1000)
         self._retries.setValue(s.retries)
-        self._cookies.setChecked(s.handle_cookie_banners)
+        for name, box in self._toggles.items():
+            box.setChecked(getattr(s, name))
         self._conflict.setCurrentText(s.conflict_policy.value)
 
     def to_settings(self, output_dir: str) -> ConversionSettings:
@@ -84,6 +105,6 @@ class OptionsPanel(QWidget):
             max_concurrency=self._concurrency.value(),
             timeout_ms=self._timeout.value() * 1000,
             retries=self._retries.value(),
-            handle_cookie_banners=self._cookies.isChecked(),
             conflict_policy=ConflictPolicy(self._conflict.currentText()),
+            **{name: box.isChecked() for name, box in self._toggles.items()},
         )

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
@@ -13,6 +14,22 @@ def log_dir() -> Path:
     path = Path(base) / "ProShowPDF" / "logs"
     path.mkdir(parents=True, exist_ok=True)
     return path
+
+
+_SECRET = re.compile(
+    r"(?i)([?&#;](?:access_token|id_token|refresh_token|token|code|session|sessionid|sid|"
+    r"auth|apikey|api_key|key|password|pwd|sig|signature)=)[^&#\s'\"]+")
+
+
+class RedactSecrets(logging.Filter):
+    """Mask tokens carried in URLs before they reach a log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        clean = _SECRET.sub(r"\1***", message)
+        if clean != message:
+            record.msg, record.args = clean, ()
+        return True
 
 
 def setup_logging(level: int = logging.INFO) -> Path:
@@ -27,6 +44,9 @@ def setup_logging(level: int = logging.INFO) -> Path:
     file_handler.setFormatter(fmt)
     console = logging.StreamHandler()
     console.setFormatter(fmt)
+
+    file_handler.addFilter(RedactSecrets())
+    console.addFilter(RedactSecrets())
 
     root = logging.getLogger()
     root.setLevel(level)

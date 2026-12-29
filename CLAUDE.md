@@ -19,6 +19,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
+pip install -e ".[dev]"   # pytest, pytest-asyncio, pyinstaller
 playwright install chromium
 
 # Run
@@ -39,22 +40,29 @@ rebuild.bat
 
 ### Three-Layer Design
 
-1. **Core (`proshowpdf/core/`)** — Pure Python, no Qt/Playwright imports in the UI layer
+1. **Core (`proshowpdf/core/`)** — Conversion logic (Playwright async, PyMuPDF); never imports Qt
    - `models.py` — Data classes (ConversionSettings, JobResult, JobStatus, JobItem with optional custom_filename)
    - `errors.py` — Typed exception hierarchy
    - `url_utils.py` — URL validation, normalization, parsing (txt/csv/xlsx/xls)
    - `naming.py` — Windows-safe filenames, collision resolution, custom filename sanitization
    - `cookie_banner.py` — Best-effort consent/overlay handling: `dismiss_cookie_banner` (known selectors + exact-text accept buttons + popup close affordances), `remove_blocking_overlays` (centre-covering modals), and `remove_floating_widgets` (chat bubbles + edge-docked widgets). See "Overlay & Consent Handling" below.
-   - `page_converter.py` — Per-page conversion: navigate → clear anti-bot challenge → dismiss cookies/overlays (with navigation safety net) → scroll lazy-load → measure height → render PDF → trim trailing whitespace; supports optional custom_filename for per-URL naming
-   - `pdf_postprocess.py` — Post-render PDF cleanup: rasterize the page, find the bottom of the main content block (stopping at the first large whitespace gap) and crop the page to it, removing the blank band Chromium's printToPDF leaves after the footer along with any `position: fixed` widgets baked into it (PyMuPDF)
-   - `browser_pool.py` — Single Chromium instance + isolated BrowserContext per URL + viewport sizing
-   - `converter_engine.py` — Batch orchestration: asyncio.Semaphore for concurrency cap, retry/backoff, progress callbacks, cancellation, supports optional custom_filenames for per-URL PDF naming
+   - `page_converter.py` — `convert_page` pipeline, see "Conversion Pipeline" below
+   - `page_layout.py` — lazy-load scrolling (`scroll_through`), image wait, `freeze_layout` (keeps screen layout when the paper is as tall as the page)
+   - `expander.py` — opens tabs, accordions, `<details>`, truncated text and inner scroll boxes
+   - `product_filter.py` — "Solo prodotto": recognises a product page and hides everything else
+   - `images.py` — collects, downloads and appends page/gallery images
+   - `sites/` — per-site rules (`amazon.py`); keep site knowledge out of the generic modules
+   - `session_store.py` / `login_session.py` / `login_detection.py` — manual login, DPAPI-encrypted session state, login-wall and stale-session detection
+   - `dom_scripts.py` — shared in-page JS; `report.py` — `PageReport` (warnings and image counts)
+   - `pdf_postprocess.py` — `finalize_pdf`: stack spill pages, crop trailing blank space (never at a gap between blocks), shrink as vector above 14,400pt, keep links (PyMuPDF)
+   - `browser_pool.py` — Single Chromium instance + isolated BrowserContext per URL (locale, colour scheme, DPR, saved session). Always headless; only the login window is visible, with the GPU disabled (an old graphics driver is suspected of freezing a PC)
+   - `converter_engine.py` — Batch orchestration: asyncio.Semaphore for concurrency cap, retry/backoff (skipped for non-retryable errors), per-URL session state, progress callbacks, cancellation
 
 2. **Bridge (`proshowpdf/bridge/`)** — Qt ↔ Async boundary
-   - `controller.py` — ConversionController(QObject): a plain `threading.Thread` hosting the asyncio event loop (not a QThread), emits Qt signals (progress, finished, failed, cancelled), accepts commands (start, cancel, shutdown)
+   - `controller.py` — ConversionController(QObject): a plain `threading.Thread` hosting the asyncio event loop (not a QThread), emits Qt signals (progress, finished, failed, cancelled), accepts commands (start, cancel, start/confirm/cancel_login, shutdown)
 
 3. **UI (`proshowpdf/ui/`)** — Pure PySide6
-   - `main_window.py` — Assembles widgets, wires controller signals/slots; on batch end/failure/cancel pops a system-tray toast + taskbar flash + beep (`_notify`, degrades gracefully when no system tray)
+   - `main_window.py` — Assembles widgets, wires controller signals/slots; "Accedi al sito" opens `login_dialog.py`; `user_environment.py` copies the Windows locale/theme/DPR into the settings; the window content scrolls on small screens; on batch end/failure/cancel pops a system-tray toast + taskbar flash + beep (`_notify`, degrades gracefully when no system tray)
    - `widgets/` — UrlInput (drag-drop txt/csv/xlsx/xls with optional custom filenames in column 2, real-time URL counter), OptionsPanel (settings form), ProgressView (realtime bar + status list), ResultsPanel (summary + CSV export + open-folder)
    - `theme.py` — Apply dark/light QSS stylesheets from `resources/qss/`; the saved choice lives in QSettings and defaults to **light** (`SettingsStore.load_theme`)
    - `animations.py` — fade_in helper (micro-interactions)
@@ -64,7 +72,7 @@ rebuild.bat
 - `proshowpdf/updater.py` — no Qt: `Updater` (`is_updatable_installation`, `prepare` = download + verify, `launch`), `download_installer`, `verify_sha256`. Extra verifiers (e.g. code signing) plug in via `Updater(verifiers=...)`.
 - `proshowpdf/ui/update_flow.py` — `UpdateFlow`: dialogs, progress, deferral while a batch runs, shutdown handoff. `MainWindow` only owns an `UpdateFlow` and the `_running` flag.
 **Persistence:** `proshowpdf/persistence/settings_store.py` (QSettings wrapper; also `auto_update_enabled` — default true, no UI; set it to false in `HKCU\Software\ProfessionalShow\ProShowPDF` to disable the startup check — and `skipped_version`)
-**Logging:** `proshowpdf/logging_setup.py` (RotatingFileHandler to `%LOCALAPPDATA%/ProShowPDF/logs/`)
+**Logging:** `proshowpdf/logging_setup.py` (RotatingFileHandler to `%LOCALAPPDATA%/ProShowPDF/logs/`; `RedactSecrets` masks token-like URL parameters)
 
 ---
 
@@ -75,20 +83,36 @@ rebuild.bat
 - **Semaphore governs concurrency** (default 3 simultaneous conversions).
 - **Cancellation is cooperative:** `task.cancel()` → `finally` blocks close pages/contexts/browser (no orphan processes).
 
+### Conversion Pipeline (`convert_page`)
+load (anti-bot wait, login-wall check) → cookie/overlays → widgets → lazy-load scroll → expand → product filter → lazy-load again → widgets → collect image URLs → freeze layout → measure → `page.pdf` → `finalize_pdf` → download and append images. Image URLs are gathered before printing because printing re-lays the page out. Anything imperfect goes to `PageReport.warnings` (shown in the UI and the CSV); never drop content silently.
+
 ### Fidelity (Rendering)
-- `emulate_media("screen")` — on-screen appearance, not print styles.
-- `print_background=True` — preserve CSS colors/gradients.
-- Margin=0 — edge-to-edge PDF.
-- Dynamic height: measure `scrollHeight` after `networkidle` + scroll lazy-load + `document.fonts.ready`.
-- Trailing-whitespace trim: Chromium's `printToPDF` can lay a page out shorter than the measured `scrollHeight` (large image/gallery sections re-flow shorter in the PDF pass), leaving a blank band after the footer with `position: fixed` widgets baked into it. `pdf_postprocess.trim_trailing_whitespace` crops the rendered PDF to its real content bottom (best-effort; never fails the conversion).
-- Single page: `page.pdf(..., page_ranges="1")` — sub-pixel rounding can spill a blank second page; that both ships an empty page and makes the output multi-page, so the (single-page-only) trim would be skipped.
+- `emulate_media("screen")`, `print_background=True`, margin 0, `scale=1.0`; output stays vector with selectable text.
+- The paper is as tall as the page, which would resolve `vh` against it: `freeze_layout` rewrites viewport units to the on-screen pixels (including cross-origin stylesheets, hence `bypass_csp=True`), finishes animations and pins `fixed`/`sticky` elements where they appear on screen.
+- `finalize_pdf` crops only the blank space after the last painted row or text block. Do not reintroduce a "stop at the first large gap" rule: it cut real content.
+- PDF readers stop at 14,400pt: taller pages are scaled down as a whole, with a warning.
+- **No automation masking** (no UA spoofing, stealth script or anti-detection launch args). A CAPTCHA or block is never bypassed: the job fails with `BlockedError`.
+
+### Expansion and product filter
+- `expander.py` reveals without clicking when it can. Its clicks must never follow a link, submit a form, buy, add to a cart or wishlist, pick a variant, or open menus, filters, login or chat; popup openers are not clicked, and anything that newly floats after a click is hidden; a route guard backs this up, and if a click still leaves the page it is reloaded and expanded with `clicks=False`.
+- `product_filter.py` acts only when the page is clearly one product; otherwise the whole page is converted with a warning. When in doubt about a section, keep it.
+
+### Login sessions
+- The login window uses a temporary profile, deleted after export; never read the user's own browser profile and never store passwords.
+- State = cookies + localStorage (Playwright 1.49 exports no IndexedDB or sessionStorage), encrypted with Windows DPAPI in `%LOCALAPPDATA%\ProShowPDF\sessions`.
+- Login wall → `LoginRequiredError`, no PDF, no retry. Page visible but signed out with a saved session → PDF plus warning.
+
+### Attached images
+One page per image after the content, never upscaled. On a product page only the main product's gallery is attached (Amazon: the `colorImages` list of the selected variant, else the image thumbnails; elsewhere: the gallery box around the main picture), and nothing, with a warning, if none is recognised. Other pages take their content images. Minimum side 200px and area 60,000px², aspect at most 5:1, duplicates removed by URL and by thumbnail comparison, at most 150 images.
+
+On Amazon, product videos are not printed as players: each gets a final page with its preview and a link (the MP4 itself, else the product page). Full-size pictures come from the large image of the viewer, never from a thumbnail's file name.
 
 ### Overlay & Consent Handling (`cookie_banner.py` + `convert_page`)
-Three escalating, best-effort tiers, all gated by `ConversionSettings.handle_cookie_banners`:
+Tiers 1–3 are gated by `ConversionSettings.handle_cookie_banners`, tier 4 by the independent `remove_widgets`:
 1. **Known selectors** (`_KNOWN_SELECTORS`) — accept buttons of common platforms (OneTrust, Cookiebot, Didomi, Amazon `#sp-cc-accept`, …) and `_CLOSE_SELECTORS` for popup/modal close affordances.
-2. **Exact-text accept buttons** — `:text-is` on `button`/`[role=button]`/`input` only. **Exact, not substring, and never `<a>` links** — substring `:has-text` made "OK" match "informativa sui c**ook**ie" and links navigate to policy pages. Do NOT reintroduce `:has-text` here.
+2. **Exact-text accept buttons** — `get_by_role("button", name=^text$)`, which also covers `<a role="button">`. **Exact, not substring, and never plain links** — substring `:has-text` made "OK" match "informativa sui c**ook**ie" and links navigate to policy pages. Do NOT reintroduce `:has-text` here.
 3. **Generic overlay removal** (`remove_blocking_overlays`) — strips the top-most large `position:fixed` element at the viewport centre (consent walls / region dialogs in any language) via `elementFromPoint`, then clears `overflow`/`position` scroll locks so the revealed page measures correctly.
-4. **Floating-widget removal** (`remove_floating_widgets`) — hides known chat/support vendor containers (HubSpot, Intercom, …) plus, geometrically, any `position:fixed` element docked to a viewport edge that is **neither** a full-width bar (header/cookie) **nor** a full-height side panel — the signature of chat bubbles, social rails, back-to-top and floating CTAs. Run **twice** (before scrolling and again right before measuring) because these scripts mount late.
+4. **Floating-widget removal** (`remove_floating_widgets`) — hides known chat/support vendor containers (HubSpot, Intercom, …) plus, geometrically, any `position:fixed` element docked to a viewport edge that is **neither** a full-width bar (header/cookie) **nor** a full-height side panel — the signature of chat bubbles, social rails, back-to-top and floating CTAs. Run **twice** (after overlays and again right before measuring) because these scripts mount late.
 
 **Navigation safety net:** if a dismissal click still leaves the requested page (`_navigated_away` compares host+path, ignoring query/fragment), `convert_page` re-opens the target URL and only re-runs overlay removal (which never navigates).
 
@@ -117,6 +141,8 @@ Three escalating, best-effort tiers, all gated by `ConversionSettings.handle_coo
 3. Persist via `SettingsStore.load_settings()`/`save_settings()` (proshowpdf/persistence/settings_store.py).
 4. Use in `convert_page()` or `ConverterEngine` (proshowpdf/core/page_converter.py or converter_engine.py).
 
+For a checkbox, add it to `OptionsPanel.TOGGLES` and `SettingsStore._FLAGS`.
+
 ### Add Support for a New File Format (URL Lists)
 - Extend `DragDropPlainText._load_file()` and add a `_read_<format>()` method to extract URLs and optional custom filenames.
 - Return `(text, custom_names_dict)` where custom_names_dict maps URL → custom_pdf_name.
@@ -130,7 +156,7 @@ Three escalating, best-effort tiers, all gated by `ConversionSettings.handle_coo
 
 ### Improve Cookie Banner / Overlay Heuristics
 - Prefer a platform-specific entry in `_KNOWN_SELECTORS` (a real accept button id/class) over text — it runs first and is unambiguous.
-- `_ACCEPT_TEXTS` are matched **exactly** (`:text-is`) on buttons only; add the full button label, not a fragment. Never switch back to substring/`:has-text` or to clicking `<a>` links (see "Overlay & Consent Handling").
+- `_ACCEPT_TEXTS` are matched **exactly** on the button role only; add the full button label, not a fragment. Never switch back to substring/`:has-text` or to clicking `<a>` links (see "Overlay & Consent Handling").
 - For blocking modals without a clean accept button, rely on `remove_blocking_overlays` (no edit needed) rather than adding fragile selectors.
 - Test by rendering the site and checking logs for "Dismissed banner/overlay via …" / "Removed N blocking overlay(s)".
 
@@ -151,18 +177,11 @@ pytest -v
 pytest tests/test_url_utils.py::test_normalize_adds_scheme_and_trims -v
 
 # Run with coverage
+pip install pytest-cov   # not in the dev extras
 pytest --cov=proshowpdf tests/
 ```
 
-**Test Structure:**
-- `tests/test_url_utils.py` — URL validation/parsing
-- `tests/test_naming.py` — Filename sanitization, collision resolution
-- `tests/test_page_converter.py` — Height/dimension logic, `_navigated_away`, convert_page (AsyncMock page)
-- `tests/test_cookie_banner.py` — dismissal click flow + `remove_blocking_overlays` + `remove_floating_widgets` (mock page)
-- `tests/test_pdf_postprocess.py` — whitespace-trim row scan + crop (synthetic PyMuPDF PDFs)
-- `tests/test_update_checker.py` — semver/prerelease compare, release + asset/digest parsing, network/JSON failures (mocked `urlopen`)
-- `tests/test_updater.py` — download (progress, interrupt, cancel, size), SHA-256, untrusted URLs, launch args, `unins000.exe` rule (fake opener/launcher, no network)
-- `tests/test_update_flow.py` — defer while busy, skipped version (offscreen Qt)
+**Test Structure:** one `tests/test_<area>.py` per area. Browser tests use a local HTTP server (`site` fixture in `tests/conftest.py`) and real headless Chromium, never real sites; `tests/helpers.py:convert()` runs a whole conversion with expansion and product filter off unless asked. The update tests use fake openers and launchers, the UI tests offscreen Qt.
 
 Note: UI/notification paths use modal `QMessageBox`/system tray; smoke-test with `QT_QPA_PLATFORM=offscreen` and avoid calling the modal slots (`_on_failed`/`_on_cancelled`) headless — they block.
 
@@ -171,12 +190,13 @@ Note: UI/notification paths use modal `QMessageBox`/system tray; smoke-test with
 ## Known Limits & Future Work
 
 **Known Issues:**
-- Pages with aggressive anti-bot detection or login requirements may fail.
-- Cookie banner heuristics don't cover 100% of consent platforms (disableable from UI).
-- Very tall single-page PDFs (entire page in one image) can be I/O intensive.
+- Anti-bot protected sites fail with a clear error (nothing is bypassed, and there is no visible conversion window to solve a CAPTCHA in).
+- The Amazon rules (`sites/amazon.py`) were written without a live or saved copy of the page: verify them.
+- Cookie banner, expansion and product heuristics can err on unusual markup.
+- IndexedDB and sessionStorage are not saved with a login; some providers (Google) refuse automated browsers.
+- Very tall pages are slow and come out scaled down. At most 150 images are attached.
 
 **Future Enhancements:**
-- Persistent browser profiles for login-requiring sites.
 - Standard page-size formats (A4) as optional mode.
 - Persistent job queue (resume crashed batches).
 - Multi-language UI.
@@ -221,7 +241,7 @@ Recompiles the exe with PyInstaller, then builds `ProShowPDF-Setup.exe` (233 MB,
 
 **Distribution:** Deliver `ProShowPDF-Setup.exe` (233 MB); users run it (per-user install under `%LOCALAPPDATA%\Programs\ProShowPDF`, Start menu entry, uninstaller in Apps & features; unsigned, so SmartScreen warns once). The fixed asset name keeps a stable landing-page link: `https://github.com/PshowGit/ProShowPDF/releases/latest/download/ProShowPDF-Setup.exe` always serves the newest release. See DOWNLOAD_GUIDE.html for user instructions.
 
-**Verifying the installer:** `powershell -NoProfile -ExecutionPolicy Bypass -File packagingerify_installer.ps1` silently installs (into a path with a space), upgrades in place (checks stale `_internal` files are removed) and uninstalls.
+**Verifying the installer:** `powershell -NoProfile -ExecutionPolicy Bypass -File packaging\verify_installer.ps1` silently installs (into a path with a space), upgrades in place (checks stale `_internal` files are removed) and uninstalls.
 
 **Releasing:** Bump `proshowpdf/__init__.py:__version__`, then run `rebuild.bat` (builds the setup) and `deploy.bat` (creates GitHub Release `vX.Y.Z`). Both read the tag from `__version__`, so the build and the release tag can't drift — and the in-app update check compares the running `__version__` against the latest release tag. `deploy.bat` refuses to publish if that tag already exists (a reminder that `__version__` wasn't bumped). `deploy.bat` needs the GitHub CLI; it locates `gh` via PATH and falls back to `%ProgramFiles%\GitHub CLI\gh.exe`.
 
