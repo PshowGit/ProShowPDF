@@ -18,11 +18,10 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
-@pytest.mark.parametrize("theme", ["light", "dark"])
-def test_no_section_is_squeezed_at_minimum_size(qapp, tmp_path, theme):
+def test_no_section_is_squeezed_at_minimum_size(qapp, tmp_path):
     qs = QSettings(str(tmp_path / "s.ini"), QSettings.Format.IniFormat)
     qs.setValue("auto_update_enabled", False)
-    apply_theme(qapp, theme)
+    apply_theme(qapp)
     window = MainWindow(ConversionController(), SettingsStore(qs))
 
     window.resize(window.minimumSize())

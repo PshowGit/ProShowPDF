@@ -18,7 +18,7 @@ _FLAGS = {
 
 
 class SettingsStore:
-    """Loads/saves ConversionSettings (+ theme) via QSettings."""
+    """Loads/saves ConversionSettings via QSettings."""
 
     def __init__(self, qs: QSettings | None = None) -> None:
         self._qs = qs if qs is not None else QSettings(_ORG, _APP)
@@ -49,12 +49,6 @@ class SettingsStore:
         for name, key in _FLAGS.items():
             qs.setValue(key, getattr(s, name))
         qs.sync()
-
-    def load_theme(self) -> str:
-        return self._qs.value("theme", "light", str)
-
-    def save_theme(self, theme: str) -> None:
-        self._qs.setValue("theme", theme)
 
     def auto_update_enabled(self) -> bool:
         return self._qs.value("auto_update_enabled", True, bool)

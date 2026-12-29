@@ -62,10 +62,10 @@ rebuild.bat
    - `controller.py` — ConversionController(QObject): a plain `threading.Thread` hosting the asyncio event loop (not a QThread), emits Qt signals (progress, finished, failed, cancelled), accepts commands (start, cancel, start/confirm/cancel_login, shutdown)
 
 3. **UI (`proshowpdf/ui/`)** — Pure PySide6
-   - `main_window.py` — Assembles widgets, wires controller signals/slots; "Accedi al sito" opens `login_dialog.py`; `user_environment.py` copies the Windows locale/theme/DPR into the settings; the window content scrolls on small screens; on batch end/failure/cancel pops a system-tray toast + taskbar flash + beep (`_notify`, degrades gracefully when no system tray)
-   - `widgets/` — UrlInput (drag-drop txt/csv/xlsx/xls with optional custom filenames in column 2, real-time URL counter), OptionsPanel (settings form), ProgressView (realtime bar + status list), ResultsPanel (summary + CSV export + open-folder)
-   - `theme.py` — Apply dark/light QSS stylesheets from `resources/qss/`; the saved choice lives in QSettings and defaults to **light** (`SettingsStore.load_theme`)
-   - `animations.py` — fade_in helper (micro-interactions)
+   - `theme.py` holds the only definition of the colours and radius; `light.qss` uses `__NAME__` placeholders for them, without `margin:` shorthand. There is one theme, light: `apply_theme` also sets the Fusion style and a light palette so that Windows dark mode does not leak into unstyled parts
+   - `icons.py` draws the line SVGs in `resources/icons` in any colour (needs `QtSvg`)
+   - `main_window.py` — Toolbar, the two columns (`widgets/columns.py` stacks them below 960px) and results in a scroll area, action bar and status bar fixed below. "Accedi al sito" opens `login_dialog.py`; `user_environment.py` copies the Windows locale/theme/DPR into the settings; on batch end/failure/cancel pops a system-tray toast + taskbar flash + beep (`_notify`, degrades gracefully when no system tray)
+   - `widgets/` — UrlInput (drag-drop txt/csv/xlsx/xls with optional custom filenames in column 2, live counter), OptionsPanel (grouped toggles, folding advanced fields), ProgressView (one table row per URL; the controller reports no phases, so running rows show an indeterminate bar, and it reports nothing on cancel, so the view marks unfinished rows), ResultsPanel (status bar, counters, CSV export), Toolbar (icon-only when the labels do not fit)
 
 **Auto-update** (GitHub Releases + SHA-256 + Inno Setup; no separate updater exe). See "Auto-Update" below.
 - `proshowpdf/update_checker.py` — `UpdateChecker` (QThread) polls `releases/latest` once per session; `fetch_latest_release()` returns `ReleaseInfo` incl. the `ProShowPDF-Setup.exe` asset (url, size, sha256 from GitHub's `digest`). Semver compare with prerelease handling (`is_newer`, `should_offer`). Silent on any failure.
@@ -161,8 +161,7 @@ For a checkbox, add it to `OptionsPanel.TOGGLES` and `SettingsStore._FLAGS`.
 - Test by rendering the site and checking logs for "Dismissed banner/overlay via …" / "Removed N blocking overlay(s)".
 
 ### Style UI Components
-- Dark theme: `proshowpdf/resources/qss/dark.qss`
-- Light theme: `proshowpdf/resources/qss/light.qss`
+- Stylesheet: `proshowpdf/resources/qss/light.qss`
 - Note: `-margin-left`, `-margin-right` etc. work; don't use shorthand `margin:`.
 
 ---

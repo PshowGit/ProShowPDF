@@ -19,7 +19,7 @@ def run() -> int:
     app.setOrganizationName("ProfessionalShow")
 
     store = SettingsStore()
-    apply_theme(app, store.load_theme())
+    apply_theme(app)
 
     controller = ConversionController()
     controller.start_engine()

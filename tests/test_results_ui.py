@@ -27,18 +27,21 @@ def test_progress_row_shows_warnings(qapp):
 
     view.update(_done(warnings=["primo avviso", "secondo"]), 1, 1)
 
-    item = view._list.item(0)
-    assert "⚠" in item.text() and "primo avviso" in item.text()
-    assert "secondo" in item.toolTip()
+    assert view.text_at(0, 2) == "Completato con avviso"
+    assert "primo avviso" in view.text_at(0, 3) and "secondo" in view.text_at(0, 3)
+    assert "secondo" in view.table.item(0, 3).toolTip()
 
 
 def test_summary_counts_pages_with_warnings_and_enables_export(qapp):
     panel = ResultsPanel()
 
-    panel.show_results([_done(warnings=["attenzione"]), _done()], "")
+    results = [_done(warnings=["attenzione"]), _done()]
+    results[1].index = 1
 
-    assert "1 con avvisi" in panel._summary.text()
-    assert panel._export_btn.isEnabled()
+    panel.show_results(results, "")
+
+    assert "1 avviso" in panel.counters()
+    assert panel.can_export()
 
 
 def test_csv_lists_errors_and_warnings(tmp_path):
@@ -62,5 +65,5 @@ def test_progress_row_shows_gallery_and_attached_counts(qapp):
 
     view.update(_done(images_attached=7, images_gallery=6), 1, 1)
 
-    text = view._list.item(0).text()
+    text = view.text_at(0, 3)
     assert "allegate: 7" in text and "in galleria: 6" in text

@@ -42,6 +42,16 @@ python -m proshowpdf
   timeout e retry, gestione dei conflitti di nome.
 - Errori e avvisi per ogni URL, esportabili in CSV.
 
+### La finestra
+
+- **Barra strumenti:** importa elenco, svuota (elenco e risultati; le opzioni
+  restano), apri cartella, esporta CSV, accedi al sito. L'interfaccia è solo chiara.
+- **Sorgente URL** e **Opzioni di conversione** affiancate; si impilano quando la
+  finestra è stretta. Larghezza, conversioni parallele, timeout, tentativi e
+  conflitti stanno in «Opzioni avanzate».
+- **Avanzamento e risultati:** una riga per URL con stato, avvisi o errore e il
+  pulsante «Apri PDF» o «Apri pagina».
+
 ### Opzioni
 
 | Opzione | Predefinito | Cosa fa |

@@ -56,10 +56,11 @@ class LoginDialog(QDialog):
         layout.addLayout(actions)
 
         self._status = QLabel("")
+        self._status.setObjectName("loginStatus")
         self._status.setWordWrap(True)
         layout.addWidget(self._status)
 
-        title = QLabel("SESSIONI SALVATE")
+        title = QLabel("Sessioni salvate")
         title.setObjectName("sectionTitle")
         layout.addWidget(title)
         self._list = QListWidget()
@@ -83,35 +84,41 @@ class LoginDialog(QDialog):
         controller.login_failed.connect(self._on_failed)
         self._refresh()
 
+    def _say(self, message: str, state: str = "") -> None:
+        self._status.setText(message)
+        self._status.setProperty("state", state)
+        self._status.style().unpolish(self._status)
+        self._status.style().polish(self._status)
+
     def _open(self) -> None:
         url = normalize_url(self._address.text())
         if not is_valid_url(url):
-            self._status.setText("Inserisci un indirizzo valido.")
+            self._say("Inserisci un indirizzo valido.", "error")
             return
         self._url = url
         self._open_btn.setEnabled(False)
-        self._status.setText("Apertura del browser…")
+        self._say("Apertura del browser…")
         self._controller.start_login(url)
 
     def _confirm(self) -> None:
         self._confirm_btn.setEnabled(False)
-        self._status.setText("Salvataggio della sessione…")
+        self._say("Salvataggio della sessione…")
         self._controller.confirm_login(self._url)
 
     def _on_opened(self) -> None:
         self._confirm_btn.setEnabled(True)
-        self._status.setText("Completa l'accesso nella finestra del browser, poi conferma.")
+        self._say("Completa l'accesso nella finestra del browser, poi conferma.")
 
     def _on_saved(self, site: str, warnings: list) -> None:
         self._open_btn.setEnabled(True)
-        self._status.setText("\n".join([f"✅ Sessione salvata per {site}.",
-                                        *[f"⚠ {w}" for w in warnings]]))
+        self._say("\n".join([f"Sessione salvata per {site}.",
+                             *[f"Attenzione: {w}" for w in warnings]]), "done")
         self._refresh()
 
     def _on_failed(self, message: str) -> None:
         self._open_btn.setEnabled(True)
         self._confirm_btn.setEnabled(False)
-        self._status.setText(f"❌ {message}")
+        self._say(f"Errore: {message}", "error")
 
     def _refresh(self) -> None:
         self._list.clear()
@@ -124,7 +131,7 @@ class LoginDialog(QDialog):
     def _delete(self) -> None:
         item = self._list.currentItem()
         if item is None:
-            self._status.setText("Seleziona la sessione da eliminare.")
+            self._say("Seleziona la sessione da eliminare.")
             return
         self._controller.sessions.delete(item.data(Qt.ItemDataRole.UserRole))
         self._refresh()
