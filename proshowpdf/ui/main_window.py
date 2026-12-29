@@ -95,6 +95,7 @@ class MainWindow(QMainWindow):
     # ---- Layout builders --------------------------------------------------
     def _build_toolbar(self) -> Toolbar:
         bar = Toolbar()
+        bar.add_logo(str(_RESOURCES / "ProShowPDF.ico"))
         self._import_btn = bar.add_button(
             "Importa elenco", "import", "Carica gli URL da un file TXT, CSV, XLSX o XLS")
         self._clear_btn = bar.add_button(

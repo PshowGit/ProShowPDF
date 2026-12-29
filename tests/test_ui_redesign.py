@@ -5,7 +5,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
 from PySide6.QtCore import QSettings
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QMessageBox, QPushButton
 
 from proshowpdf.bridge.controller import ConversionController
 from proshowpdf.core.models import ConversionSettings, JobResult, JobStatus
@@ -218,3 +218,14 @@ def test_toolbar_never_cuts_its_labels(qapp, window):
         for button in window.toolbar_buttons():
             if button.toolButtonStyle().name == "ToolButtonTextBesideIcon":
                 assert button.width() >= button.sizeHint().width(), (width, button.text())
+
+
+def test_the_logo_is_at_the_top_left(qapp, window):
+    window.show()
+    window.resize(1366, 700)
+    _settle(qapp)
+    logo = window.findChild(QLabel, "logo")
+
+    assert logo is not None and not logo.pixmap().isNull()
+    assert logo.mapTo(window, logo.rect().topLeft()).x() < 30
+    assert logo.geometry().right() < window.toolbar_buttons()[0].geometry().left()

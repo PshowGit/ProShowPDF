@@ -42,7 +42,7 @@ _COLLECT_JS = r"""
 """ + TOKENS_JS + r"""
   const SKIP = new Set(['related','similar','recommendation','recommendations','recommended',
     'sponsored','upsell','review','reviews','recensione','recensioni','advert','advertisement',
-    'adv','ads','ad','comparison','history','breadcrumb','breadcrumbs','icon','icons','logo',
+    'adv','ads','ad','comparison','browsinghistory','viewhistory','viewedhistory','breadcrumb','breadcrumbs','icon','icons','logo',
     'avatar','sprite','badge','badges','flag','flags','payment','pixel','tracking','newsletter']);
   const excluded = (el) => {
     if (el.closest('nav, footer, [role=navigation], [data-psp-removed], [data-psp-unrelated]')) return true;

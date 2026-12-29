@@ -54,6 +54,11 @@ _DETECT_JS = r"""
   const gallery = Array.from(document.images)
     .some(i => { const r = i.getBoundingClientRect(); return r.width >= 250 && r.height >= 250; });
   if (!h1 || names.size > 1 || micro > 1) return false;
+  // A maker's catalogue shows no price or cart: the page saying it is about one
+  // product, by the very name in its title, is proof enough.
+  const plain = (t) => (t || '').toLowerCase().replace(/[^a-z0-9à-ú]+/g, '');
+  const titles = Array.from(document.querySelectorAll('h1')).filter(visible).map(e => plain(e.innerText));
+  if (names.size === 1 && titles.includes(plain([...names][0]))) return true;
   if ((names.size === 1 || micro === 1 || og) && (buttons > 0 || price)) return true;
   return buttons > 0 && buttons <= 2 && price && gallery;
 }
@@ -64,7 +69,7 @@ _FILTER_JS = r"""
 """ + TOKENS_JS + r"""
   const UNWANTED = new Set(['related','similar','recommendation','recommendations','recommended',
     'sponsored','upsell','crosssell','review','reviews','recensione','recensioni','questions','qna',
-    'newsletter','advert','advertisement','adv','ads','ad','comparison','compare','history',
+    'newsletter','advert','advertisement','adv','ads','ad','comparison','compare','browsinghistory','viewhistory','viewedhistory',
     'breadcrumb','breadcrumbs']);
   const HEADINGS = new RegExp('^(' + [
     'prodotti (correlati|simili|sponsorizzati|consigliati|visti|visualizzati)',
@@ -160,6 +165,117 @@ _FILTER_JS = r"""
 """
 
 
+# Sites with no rules of their own build the page out of anonymous blocks, told
+# apart only by where they are and what they hold.
+_LAYOUT_JS = r"""
+() => {
+  const visible = (e) => e.getClientRects().length > 0;
+  const h1 = Array.from(document.querySelectorAll('h1')).find(visible);
+  if (!h1) return;
+  const hide = (el) => {
+    el.setAttribute('data-psp-removed', '');
+    el.style.setProperty('display', 'none', 'important');
+  };
+  const big = (el) => Array.from(el.querySelectorAll('img')).some(i => {
+    const r = i.getBoundingClientRect(); return r.width >= 200 && r.height >= 200; });
+  const priced = (el) => /(€|\$|£|EUR|CHF)\s?\d|\d\s?(€|\$|£|EUR|CHF)/.test(el.innerText);
+  const essential = (el) => el === document.body || el.tagName === 'MAIN' || el.contains(h1);
+
+  // The site's logo: a home link or a header picture, found before the title.
+  const home = (a) => a && a.origin === location.origin && /^\/(index\.\w+)?$/.test(a.pathname);
+  const logo = Array.from(document.querySelectorAll('img, svg, [class*=logo i], [id*=logo i]'))
+    .find(e => {
+      if (!(h1.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_PRECEDING)) return false;
+      const named = /logo/i.test([e.id, e.getAttribute('class'), e.getAttribute('alt'),
+                                  e.getAttribute('src')].join(' '));
+      const r = e.getBoundingClientRect();
+      // Only at the top of the page: a brand's badge by the product is not it.
+      return (r.width || e.width) >= 20 && (r.top < 200 || r.top + scrollY < 200) &&
+        (home(e.closest('a')) || (named && !!e.closest('header, [role=banner], a[href]')));
+    });
+
+  // Page-wide blocks above the title: banners, breadcrumbs, header.
+  const wide = document.body.clientWidth * 0.8;
+  for (let n = h1; n && n !== document.body; n = n.parentElement) {
+    for (let s = n.previousElementSibling; s; s = s.previousElementSibling) {
+      if (!visible(s) || s.getBoundingClientRect().width < wide) continue;
+      if (big(s) || priced(s) || (logo && s.contains(logo))) continue;
+      hide(s);
+    }
+  }
+
+  // The bar holding the logo comes back with the logo alone in it.
+  if (logo) {
+    let n = logo;
+    for (; n && !essential(n); n = n.parentElement) {
+      if (n.hasAttribute('data-psp-removed')) {
+        n.removeAttribute('data-psp-removed');
+        n.style.removeProperty('display');
+      }
+      const parent = n.parentElement;
+      if (essential(parent)) {
+        // What kept the title off the bar is gone.
+        n.style.setProperty('margin-bottom', '24px', 'important');
+        break;
+      }
+      for (const s of parent.children) if (s !== n) hide(s);
+    }
+  }
+
+  // Grow a block upwards while it brings in no other text or pictures of note.
+  const block = (el) => {
+    let section = el;
+    for (let p = el.parentElement; p && !essential(p); p = p.parentElement) {
+      if (p.querySelectorAll('img').length !== section.querySelectorAll('img').length) break;
+      if (p.innerText.length - section.innerText.length > 200) break;
+      section = p;
+    }
+    return section;
+  };
+
+  // Share buttons of the usual services.
+  document.querySelectorAll('.st-custom-button, .sharethis-inline-share-buttons, ' +
+    '.addthis_toolbox, .addthis_inline_share_toolbox, .a2a_kit').forEach(hide);
+
+  // Enquiry forms.
+  for (const area of document.querySelectorAll('textarea')) {
+    let form = area.parentElement;
+    while (form && !essential(form) && !form.querySelector('input[type=email], input[placeholder*=mail i], input[name*=mail i], input[class*=mail i]')) {
+      form = form.parentElement;
+    }
+    if (form && !essential(form) && visible(form)) hide(block(form));
+  }
+
+  // "Related products" written as plain text, and the block that follows it.
+  const RELATED = /^(related (products|items)|similar (products|items)|you (may|might) (also )?like|prodotti (correlati|simili)|articoli (correlati|simili))\W*$/i;
+  for (const title of document.querySelectorAll('div, span, p, strong')) {
+    if (title.children.length || !RELATED.test(title.textContent.trim()) || !visible(title)) continue;
+    const section = block(title);
+    let next = section.nextElementSibling;
+    while (next && !visible(next)) next = next.nextElementSibling;
+    hide(section);
+    if (next && !essential(next) && next.querySelector('a[href] img, a[href]')) hide(next);
+  }
+
+  // The footer: the copyright line, with many links, at the very bottom.
+  // Lowest content, not the body's height, which fills the window on short pages.
+  const height = Math.max(...Array.from(document.body.children)
+    .filter(e => visible(e) && !['fixed', 'absolute'].includes(getComputedStyle(e).position))
+    .map(e => e.getBoundingClientRect().bottom + scrollY), 0);
+  const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+    const line = text.parentElement;
+    if (line.closest('script, style')) continue;
+    if (!/©|copyright|all rights reserved|diritti riservati/i.test(text.data) || !visible(line)) continue;
+    let foot = line;
+    while (foot.parentElement && !essential(foot.parentElement)) foot = foot.parentElement;
+    const bottom = foot.getBoundingClientRect().bottom + scrollY;
+    if (!essential(foot) && foot.querySelectorAll('a[href]').length >= 5 && bottom >= height - 100) hide(foot);
+  }
+}
+"""
+
+
 async def is_product_page(page, url: str) -> bool:
     if amazon.is_product_url(url):
         return await amazon.page_problem(page, url) is None
@@ -173,6 +289,8 @@ async def keep_only_product(page, url: str, report: PageReport) -> None:
     if amazon.is_amazon(url):
         await amazon.hide_related(page)
     await page.evaluate(_FILTER_JS, [_site_selectors(url), False, _site_headings(url)])
+    if not amazon.is_amazon(url):
+        await page.evaluate(_LAYOUT_JS)
 
 
 async def mark_unrelated(page, url: str) -> None:
