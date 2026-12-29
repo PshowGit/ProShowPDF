@@ -213,6 +213,28 @@ _LIBRARY_JS = r"""
     }
   };
 
+  // Accordions driven by a script often carry no marking at all. What gives them
+  // away: items of one shape, and the body that one of them shows the others hide.
+  const revealPeers = (state) => {
+    for (const list of document.querySelectorAll('ul, ol')) {
+      const items = Array.from(list.children).filter(c => c.tagName === 'LI');
+      if (items.length < 3 || excluded(list)) continue;
+      // Only the first class: the open item usually gets an extra "active".
+      const shape = (li) => Array.from(li.children, c => c.tagName + '.' + c.classList[0]).join('|');
+      if (items.some(li => shape(li) !== shape(items[0]))) continue;
+      for (let k = 1; k < items[0].children.length; k++) {
+        const bodies = items.map(li => li.children[k]);
+        const closed = bodies.filter(b => isHidden(b) && b.textContent.trim());
+        const open = bodies.some(b => !isHidden(b) && b.textContent.trim());
+        const titled = closed.every(b => !isHidden(b.previousElementSibling) &&
+          b.previousElementSibling.textContent.trim());
+        if (!open || !closed.length || !titled) continue;
+        closed.forEach(b => show(b));
+        state.changed++;
+      }
+    }
+  };
+
   const unclip = (state) => {
     for (const el of document.querySelectorAll('body *')) {
       if (el.matches('textarea, select, input') || el.hasAttribute('data-psp-unclipped')) continue;
@@ -288,6 +310,7 @@ _LIBRARY_JS = r"""
       }
       revealTabs(state);
       revealDisclosures(state);
+      revealPeers(state);
       unclip(state);
       wrapCode(state);
       readMore(state);

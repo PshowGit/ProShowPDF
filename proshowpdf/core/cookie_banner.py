@@ -135,6 +135,7 @@ _WIDGET_SELECTORS = [
     "#smartsupp-widget-container",                         # Smartsupp
     "#gorgias-chat-container",                             # Gorgias
     "#beacon-container",                                   # Help Scout Beacon
+    ".okki-chat-widget-holder", ".okki-chat-widget-bubble",  # Okki / Xiaoman
 ]
 
 # Generic floating-widget removal. Two passes: (1) the known vendor containers
@@ -161,7 +162,8 @@ _REMOVE_WIDGETS_JS = """
   for (const el of document.querySelectorAll('body *')) {
     const cs = getComputedStyle(el);
     if (cs.position !== 'fixed') continue;
-    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+    // Transparent ones too: a chat box still fading in appears before printing.
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
     const r = el.getBoundingClientRect();
     if (r.width < 16 || r.height < 16) continue;
     if (r.width >= vw * 0.6) continue;     // full-width bar / header

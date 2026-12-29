@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QSize, Qt
-from PySide6.QtGui import QResizeEvent
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QToolButton
+from PySide6.QtGui import QIcon, QResizeEvent
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QToolButton
 
 from proshowpdf.ui.icons import icon
 from proshowpdf.ui.theme import color
@@ -17,6 +17,14 @@ class Toolbar(QFrame):
         self._row.setContentsMargins(10, 6, 10, 6)
         self._row.setSpacing(4)
         self.buttons: list[QToolButton] = []
+
+    def add_logo(self, path: str) -> None:
+        logo = QLabel()
+        logo.setObjectName("logo")
+        logo.setPixmap(QIcon(path).pixmap(QSize(28, 28), self.devicePixelRatioF()))
+        logo.setAccessibleName("ProShow PDF")
+        self._row.addWidget(logo)
+        self._row.addSpacing(8)
 
     def add_button(self, text: str, icon_name: str, tooltip: str) -> QToolButton:
         button = QToolButton()
